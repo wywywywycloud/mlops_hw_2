@@ -1,272 +1,55 @@
 ````markdown
-# ML model service
+# ML model service (Iris)
 
-Сервис для обучения простых моделей ML (Machine Learning, машинное обучение) на датасете Iris.
+Сервис для обучения простых ML-моделей на датасете Iris с REST API (FastAPI) и дашбордом (Streamlit).
 
-Основной сценарий работы такой:  
-через REST API (Representational State Transfer, архитектурный стиль прикладного интерфейса) или дашборд Streamlit отправляется запрос на обучение, сервис обучает модель, сохраняет ее локально и в хранилище S3 (Simple Storage Service, объектное файловое хранилище), логирует эксперимент в MLflow (Machine Learning Flow, система трекинга экспериментов), а затем позволяет получать предсказания и управлять моделями.
+Основной сценарий:
+1) через REST API / Streamlit отправляем запрос на обучение,
+2) сервис обучает модель на `data/iris.csv`,
+3) сохраняет модель локально (в `MODELS_DIR`),
+4) **опционально** грузит файл модели в S3-совместимое хранилище (Minio),
+5) **опционально** логирует эксперимент в MLflow,
+6) затем позволяет делать предсказания, переобучать и удалять модели.
+
+---
 
 ## Реализовано
 
-1. REST API на FastAPI (FastAPI это фреймворк для создания веб интерфейсов на Python).
-2. Обучение моделей логистической регрессии и случайного леса на датасете Iris.
-3. Хранение нескольких обученных моделей и предсказания по ним.
-4. Переобучение и удаление обученных моделей.
-5. Эндпоинт `/health` для проверки статуса сервиса.
-6. Интерактивный дашборд на Streamlit (Streamlit это фреймворк для быстрой разработки веб интерфейсов к Python кодам).
-7. Простая аутентификация по API key (Application Programming Interface key, ключ для прикладного интерфейса).
-8. Версионирование обучающего датасета через DVC (Data Version Control, система версионирования данных).
-9. Хранение датасета и артефактов моделей в Minio S3 (Minio это самодостаточное объектное хранилище с интерфейсом S3).
-10. Логирование экспериментов обучения и переобучения в MLflow.
-11. Сборка сервиса в Docker образ (Docker это контейнеризационная платформа).
-12. Запуск Minio, MLflow и сервиса через docker compose (Docker Compose это утилита для оркестрации нескольких контейнеров).
-13. Опционально: манифесты для запуска в Kubernetes (Kubernetes это система оркестрации контейнеров).
+- REST API на FastAPI
+- Обучение моделей (пример: логистическая регрессия, случайный лес) на Iris
+- Реестр обученных моделей в памяти + хранение файлов моделей на диске
+- Предсказания `/models/{model_id}/predict`
+- Переобучение `/models/{model_id}/retrain`
+- Удаление `/models/{model_id}`
+- Healthcheck `/health`
+- Дашборд Streamlit для интерактивной работы
+- Простая аутентификация по `X-API-Key`
+- DVC для версии датасета `data/iris.csv` (хранение в S3/Minio)
+- Minio S3 для артефактов моделей (опционально)
+- MLflow для трекинга экспериментов (опционально)
+- Dockerfile + docker compose для запуска всего стека
+- Unit-тесты (pytest), включая мок S3 через фикстуру
+- Makefile: сборка+пуш, тесты, линтеры
 
 ---
 
 ## Требования
 
-### Для локального запуска без контейнеров
-
-- Python версии не ниже 3.10
-- Установленный `pip`
-- Установленный `dvc` (Data Version Control)
-- Запущенный Minio (можно в Docker) для хранения данных DVC и моделей
-- Установленные `git` и `curl` для удобства
-
-### Для запуска через Docker и Docker Compose
-
-- Docker
-- Docker Compose
-
-### Для запуска в Kubernetes (опционально)
-
-- Minikube (Minikube это локальный кластер Kubernetes)
-- kubectl (kubectl это консольная утилита для работы с Kubernetes)
-
----
-
-## Установка и запуск без Docker
-
-### 1. Клонирование репозитория
-
-```bash
-git clone <url_репозитория> ml_hw_service
-cd ml_hw_service
-````
-
-### 2. Создание и активация виртуального окружения
-
-Создание виртуального окружения:
-
-```bash
-python -m venv .venv
-```
-
-Активация в Linux и macOS:
-
-```bash
-source .venv/bin/activate
-```
-
-Активация в Windows PowerShell:
-
-```powershell
-.\.venv\Scripts\Activate.ps1
-```
-
-### 3. Установка зависимостей
-
-```bash
-pip install --upgrade pip
-pip install -r requirements.txt
-```
-
----
-
-## Подготовка и версионирование датасета через DVC и Minio
-
-Датасет Iris хранится в файле `data/iris.csv` и версионируется через DVC. Фактические данные лежат в бакете Minio, а в Git хранится только метаданные DVC.
-
-### 3.1. Первый раз, для разработчика
-
-Этот блок нужен только тому, кто изначально подготавливал репозиторий. Проверяющему достаточно блока 3.2.
-
-1. Сгенерировать датасет:
-
-```bash
-python scripts/prepare_data.py
-```
-
-В результате появится `data/iris.csv` с колонками признаков и колонкой `target`.
-
-2. Инициализировать DVC:
-
-```bash
-dvc init
-```
-
-3. Добавить датасет под управление DVC:
-
-```bash
-dvc add data/iris.csv
-```
-
-4. Запустить Minio с интерфейсом S3. Пример через Docker:
-
-```bash
-docker run --name minio \
-  -p 9000:9000 -p 9001:9001 \
-  -e MINIO_ROOT_USER=minioadmin \
-  -e MINIO_ROOT_PASSWORD=minioadmin \
-  minio/minio server /data --console-address ":9001"
-```
-
-Панель Minio будет доступна по адресу:
-
-```text
-http://localhost:9001
-```
-
-В ней нужно создать бакет, например `dvc-datasets`.
-
-5. Настроить DVC remote для Minio S3:
-
-```bash
-dvc remote add -d minio s3://dvc-datasets/iris
-dvc remote modify minio endpointurl http://localhost:9000
-```
-
-6. Экспортировать ключи доступа для DVC:
-
-```bash
-export AWS_ACCESS_KEY_ID=minioadmin
-export AWS_SECRET_ACCESS_KEY=minioadmin
-```
-
-7. Отправить данные в Minio:
-
-```bash
-dvc push
-```
-
-8. Закоммитить изменения:
-
-```bash
-git add data/iris.csv.dvc .dvc .gitignore scripts/prepare_data.py
-git commit -m "Add Iris dataset under DVC with Minio S3 remote"
-```
-
-### 3.2. Воспроизведение датасета на новой машине
-
-Для проверяющего или нового окружения.
-
-1. Убедиться, что Minio запущен и в нем есть бакет с данными (см. шаги выше).
-
-2. Установить переменные окружения с ключами доступа:
-
-```bash
-export AWS_ACCESS_KEY_ID=minioadmin
-export AWS_SECRET_ACCESS_KEY=minioadmin
-```
-
-3. В корне репозитория выполнить:
-
-```bash
-dvc pull
-```
-
-После этого локальный файл `data/iris.csv` будет восстановлен из Minio через DVC.
-
----
-
-## Запуск API сервиса локально
-
-### 4.1. Запуск FastAPI приложения
-
-```bash
-uvicorn app.main:app --reload
-```
-
-Или с явным указанием интерпретатора Python:
-
-```bash
-python -m uvicorn app.main:app --reload
-```
-
-Сервис по умолчанию доступен по адресу:
-
-```text
-http://localhost:8000
-```
-
-### 4.2. Документация Swagger
-
-Swagger UI (графический интерфейс документации REST API) доступен по адресу:
-
-```text
-http://localhost:8000/docs
-```
-
----
-
-## Запуск дашборда Streamlit
-
-В отдельном терминале, тоже с активированным виртуальным окружением:
-
-```bash
-streamlit run dashboard/app.py
-```
-
-Streamlit либо автоматически откроет страницу дашборда в браузере, либо выведет адрес в консоль.
-
----
-
-## Аутентификация
-
-Для включения проверки API key перед запуском сервиса нужно установить переменную окружения `API_KEY`.
-
-Пример для Linux и macOS:
-
-```bash
-export API_KEY=secret123
-python -m uvicorn app.main:app --reload
-```
-
-Пример для Windows PowerShell:
-
-```powershell
-$env:API_KEY="secret123"
-python -m uvicorn app.main:app --reload
-```
-
-После этого для всех защищенных эндпоинтов нужно передавать заголовок:
-
-```text
-X-API-Key: secret123
-```
-
-Эндпоинт `/health` доступен без аутентификации.
-
----
-
-## Стек и архитектура
-
-* FastAPI: веб фреймворк для REST API.
-* Pydantic: валидация входных и выходных схем данных.
-* scikit-learn: обучение логистической регрессии и случайного леса.
-* DVC: версионирование датасета `data/iris.csv` и хранение в Minio.
-* Minio: S3 объектное хранилище для датасетов и файлов моделей.
-* MLflow: трекинг экспериментов обучения и переобучения.
-* Streamlit: веб дашборд для удобного взаимодействия с API.
-* Docker и Docker Compose: упаковка и запуск всех сервисов.
-* Опционально Kubernetes и Minikube: демонстрация деплоя в кластер.
+### Локальный запуск (без Docker)
+- Python 3.10+ (рекомендуется 3.11)
+- `pip`
+- (если нужен датасет через DVC) `dvc[s3]`
+- (опционально) запущенный Minio для DVC remote и/или моделей
+
+### Запуск через Docker
+- Docker Desktop / Docker Engine
+- Docker Compose (обычно встроен в Docker Desktop)
+
+> Важно для Windows: проект использует Linux-контейнеры. В Docker Desktop должен быть включен режим Linux containers (желательно WSL2 engine).
 
 ---
 
 ## Структура проекта
-
-Краткая структура директорий:
 
 ```text
 .
@@ -286,154 +69,192 @@ X-API-Key: secret123
 │   └── main.py
 ├── dashboard
 │   └── app.py
-├── data
-│   ├── iris.csv         (файл данных, восстанавливается через DVC)
-│   └── iris.csv.dvc     (описание датасета для DVC)
 ├── scripts
 │   └── prepare_data.py
-├── models_storage       (локальное хранилище обученных моделей)
-├── docker-compose.yml
+├── data
+│   ├── iris.csv         (восстанавливается через DVC)
+│   └── iris.csv.dvc
+├── tests
+│   ├── conftest.py
+│   ├── test_dataset.py
+│   └── test_s3_storage.py
 ├── Dockerfile
-├── pyproject.toml       (конфигурация ruff и других инструментов)
-├── requirements.txt
-├── .dvc
-├── .gitignore
-├── k8s                  (опционально, манифесты для Kubernetes)
-│   ├── minio.yaml
-│   ├── mlflow.yaml
-│   ├── app-deployment.yaml
-│   └── minikube_start.sh
-└── README.md
-```
-
-### Основные компоненты
-
-* `app/main.py`
-  Точка входа FastAPI приложения.
-
-* `app/core`
-  Настройки сервиса, конфигурация логирования, реализация простой аутентификации по API key.
-
-* `app/ml`
-  Описание доступных классов моделей и фабрика для создания моделей scikit-learn.
-
-* `app/services/dataset.py`
-  Загрузка обучающих данных из файла `data/iris.csv`, который управляется DVC и хранится в Minio.
-
-* `app/services/model_service.py`
-  Логика обучения, переобучения, предсказаний и удаления моделей, а также интеграция с MLflow и S3 хранилищем.
-
-* `app/services/s3_storage.py`
-  Вспомогательные функции для загрузки и удаления файлов моделей в Minio S3 через библиотеку boto3.
-
-* `app/schemas`
-  Pydantic схемы запросов и ответов REST API.
-
-* `dashboard/app.py`
-  Streamlit дашборд для интерактивной работы с сервисом.
-
-* `scripts/prepare_data.py`
-  Скрипт, который вытаскивает Iris из scikit-learn и сохраняет в CSV, используемый дальше DVC.
+├── docker-compose.yml
+├── Makefile
+├── pytest.ini
+├── pyproject.toml
+└── requirements.txt
 
 ---
 
-## Основные REST эндпоинты
+## Быстрый старт через Docker Compose
 
-Все пути указаны относительно `http://localhost:8000`.
+### 1) Подготовить данные через DVC (на хосте)
 
-### GET `/health`
+Если `data/iris.csv` не лежит локально, восстанови его:
 
-Проверка статуса сервиса.
-
-Ответ содержит статус, текущее время и количество моделей в памяти.
-
-### GET `/model_classes`
-
-Список доступных классов моделей и их гиперпараметров.
-Не требует аутентификации.
-
-### GET `/models`
-
-Список обученных моделей.
-Требует заголовок `X-API-Key`, если аутентификация включена.
-
-### POST `/models/train`
-
-Обучение новой модели.
-Требует заголовок `X-API-Key`, если аутентификация включена.
-
-Тело запроса:
-
-```json
-{
-  "model_class": "logreg",
-  "hyperparams": {
-    "C": 0.5,
-    "max_iter": 200
-  }
-}
-```
-
-### POST `/models/{model_id}/retrain`
-
-Переобучение существующей модели.
-Требует заголовок `X-API-Key`, если аутентификация включена.
-
-Тело запроса может содержать новые гиперпараметры или быть пустым.
-
-### DELETE `/models/{model_id}`
-
-Удаление обученной модели локально и из Minio.
-Требует заголовок `X-API-Key`, если аутентификация включена.
-
-### POST `/models/{model_id}/predict`
-
-Получение предсказаний от обученной модели.
-Требует заголовок `X-API-Key`, если аутентификация включена.
-
-Тело запроса:
-
-```json
-{
-  "data": [
-    [5.1, 3.5, 1.4, 0.2]
-  ]
-}
-```
-
----
-
-## Примеры запросов через curl
-
-Все примеры предполагают, что сервис запущен командой:
+Linux/macOS:
 
 ```bash
+export AWS_ACCESS_KEY_ID=minioadmin
+export AWS_SECRET_ACCESS_KEY=minioadmin
+dvc pull
+```
+
+Windows PowerShell:
+
+```powershell
+$env:AWS_ACCESS_KEY_ID="minioadmin"
+$env:AWS_SECRET_ACCESS_KEY="minioadmin"
+dvc pull
+```
+
+> `dvc pull` требует, чтобы DVC remote был уже настроен в репозитории и Minio был доступен (либо ты используешь тот же remote, что и автор проекта).
+
+### 2) Запуск стека
+
+```bash
+docker compose up --build
+```
+
+Поднимутся сервисы:
+
+* **minio**: `http://localhost:9001` (консоль), S3 endpoint `http://localhost:9000`
+* **mlflow**: `http://localhost:5000`
+* **api**: `http://localhost:8000`
+
+### 3) Первый запуск: создать бакеты в Minio
+
+Зайди в `http://localhost:9001`, логин/пароль по умолчанию из compose:
+
+* user: `minioadmin`
+* password: `minioadmin`
+
+Создай бакеты:
+
+* `models` — для файлов моделей API
+* `mlflow` — для артефактов MLflow
+
+---
+
+## Локальный запуск без Docker
+
+### 1) Виртуальное окружение
+
+```bash
+python -m venv .venv
+```
+
+Linux/macOS:
+
+```bash
+source .venv/bin/activate
+```
+
+Windows PowerShell:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+### 2) Установка зависимостей
+
+```bash
+pip install -r requirements.txt
+```
+
+Если dev-зависимости не включены в `requirements.txt`, поставь дополнительно:
+
+```bash
+pip install pytest ruff mypy
+```
+
+### 3) Подготовить данные
+
+Если `data/iris.csv` отсутствует, есть два пути:
+
+**A. Восстановить через DVC**
+
+```bash
+dvc pull
+```
+
+**B. Сгенерировать локально (без DVC)**
+
+```bash
+python scripts/prepare_data.py
+```
+
+### 4) Запустить API
+
+Linux/macOS:
+
+```bash
+export API_KEY=secret123
+export MODELS_DIR=./models_storage
+uvicorn app.main:app --reload
+```
+
+Windows PowerShell:
+
+```powershell
+$env:API_KEY="secret123"
+$env:MODELS_DIR=".\models_storage"
 python -m uvicorn app.main:app --reload
 ```
 
-и доступен по адресу `http://localhost:8000`.
+Swagger UI:
 
-Если аутентификация включена, добавьте заголовок
+* `http://localhost:8000/docs`
 
-```text
--H "X-API-Key: secret123"
+---
+
+## Дашборд Streamlit
+
+```bash
+streamlit run dashboard/app.py
 ```
 
-ко всем запросам, кроме `/health`.
+В сайдбаре:
 
-### 1. Проверка статуса сервиса
+* API base URL: `http://localhost:8000`
+* API key: если включён `API_KEY`, укажи тот же ключ (например `secret123`)
+
+---
+
+## Аутентификация
+
+Если задана переменная окружения `API_KEY`, то защищённые эндпоинты требуют заголовок:
+
+```text
+X-API-Key: secret123
+```
+
+`/health` доступен без ключа.
+
+---
+
+## Основные эндпоинты
+
+* `GET /health` — статус сервиса
+* `GET /model_classes` — доступные модели и гиперпараметры
+* `GET /models` — список обученных моделей (нужен API key)
+* `POST /models/train` — обучение новой модели (нужен API key)
+* `POST /models/{model_id}/retrain` — переобучение (нужен API key)
+* `DELETE /models/{model_id}` — удаление модели (нужен API key)
+* `POST /models/{model_id}/predict` — предсказание (нужен API key)
+
+---
+
+## Примеры curl
+
+Health:
 
 ```bash
 curl http://localhost:8000/health
 ```
 
-### 2. Список классов моделей
-
-```bash
-curl http://localhost:8000/model_classes
-```
-
-### 3. Обучение модели логистической регрессии
+Обучение:
 
 ```bash
 curl -X POST http://localhost:8000/models/train \
@@ -442,18 +263,7 @@ curl -X POST http://localhost:8000/models/train \
   -d '{"model_class": "logreg", "hyperparams": {"C": 0.5, "max_iter": 200}}'
 ```
 
-При отключенной аутентификации заголовок `X-API-Key` можно опустить.
-
-### 4. Список обученных моделей
-
-```bash
-curl http://localhost:8000/models \
-  -H "X-API-Key: secret123"
-```
-
-### 5. Предсказание по конкретной модели
-
-Подставьте идентификатор модели вместо `<MODEL_ID>`:
+Предсказание:
 
 ```bash
 curl -X POST http://localhost:8000/models/<MODEL_ID>/predict \
@@ -462,130 +272,119 @@ curl -X POST http://localhost:8000/models/<MODEL_ID>/predict \
   -d '{"data": [[5.1, 3.5, 1.4, 0.2]]}'
 ```
 
-### 6. Удаление обученной модели
+---
+
+## Unit-тесты (pytest) и мок S3
+
+Тесты лежат в `tests/`.
+
+* `tests/conftest.py` содержит фикстуру **мока S3**: патчится `app.services.s3_storage._get_client()` и возвращается `MagicMock` вместо реального boto3-клиента.
+* `tests/test_s3_storage.py` проверяет, что при `upload_model()` вызывается `client.upload_file(...)`.
+* `tests/test_dataset.py` — обычный unit-тест на `load_training_data()` с временным CSV.
+
+Запуск тестов:
 
 ```bash
-curl -X DELETE http://localhost:8000/models/<MODEL_ID> \
-  -H "X-API-Key: secret123"
+pytest -q
 ```
 
 ---
 
-## Запуск через Docker и Docker Compose
+## Линтеры
 
-Проект содержит `Dockerfile` для сборки образа сервиса и файл `docker-compose.yml` для одновременного запуска Minio, MLflow и API.
+В проекте используется:
 
-### 1. Предварительная подготовка данных
+* `ruff` (линт + формат)
+* `mypy` (type checking)
 
-На хосте (не в контейнере) выполнить:
-
-```bash
-export AWS_ACCESS_KEY_ID=minioadmin
-export AWS_SECRET_ACCESS_KEY=minioadmin
-dvc pull
-```
-
-Это восстановит `data/iris.csv`, который будет примонтирован в контейнер сервиса.
-
-### 2. Сборка и запуск через docker compose
+Запуск:
 
 ```bash
-docker compose build
-docker compose up
-```
-
-Будут подняты сервисы:
-
-* `minio`
-  Minio S3 хранилище с веб консолью на `http://localhost:9001`.
-
-* `mlflow`
-  MLflow сервер с веб интерфейсом на `http://localhost:5000`.
-  Артефакты моделей хранятся в бакете `mlflow` в Minio.
-
-* `api`
-  FastAPI сервис на `http://localhost:8000`.
-
-Перед первым запуском в Minio через веб консоль нужно создать два бакета:
-
-* `models` для файлов моделей
-* `mlflow` для артефактов MLflow
-
-После обучения моделей runs будут видны в MLflow UI на `http://localhost:5000`.
-
----
-
-## Интеграция с MLflow
-
-При каждом обучении или переобучении:
-
-* логируются гиперпараметры модели;
-* логируется метрика `accuracy` на обучающем наборе;
-* логируется сама модель как артефакт.
-
-Адрес MLflow сервера задается переменной окружения:
-
-```text
-MLFLOW_TRACKING_URI=http://mlflow:5000
-```
-
-В docker compose эта переменная уже подставляется для сервиса `api`.
-
----
-
-## Kubernetes (опционально)
-
-В директории `k8s` находятся:
-
-* `minio.yaml`
-  Deployment и Service для Minio.
-
-* `mlflow.yaml`
-  Deployment и Service для MLflow, использующий тот же образ, что и API.
-
-* `app-deployment.yaml`
-  Deployment и Service для FastAPI сервиса.
-
-* `minikube_start.sh`
-  Скрипт, который:
-
-  1. запускает Minikube;
-  2. настраивает Docker окружение на использование встроенного реестра Minikube;
-  3. собирает Docker образ `ml-hw-service:latest`;
-  4. применяет Kubernetes манифесты через `kubectl apply`.
-
-Пример использования:
-
-```bash
-cd k8s
-chmod +x minikube_start.sh
-./minikube_start.sh
-```
-
-После этого можно посмотреть созданные поды:
-
-```bash
-kubectl get pods
-```
-
-И получить URL сервиса через Minikube:
-
-```bash
-minikube service ml-hw-service
-minikube service mlflow
-minikube service minio
+ruff check .
+ruff format --check .
+mypy .
 ```
 
 ---
 
-## Стиль кода и линтер ruff
+## Makefile
 
-Для проверки стиля используется `ruff` (ruff это статический анализатор и линтер для Python).
+В корне проекта есть `Makefile` с 3 целями:
 
-Конфигурация хранится в `pyproject.toml`. Проверка:
+1. **Сборка образа и пуш в DockerHub**
 
 ```bash
-ruff app
+make docker-push DOCKERHUB_USER=your_login TAG=v0.1.0
 ```
 
-Часть замечаний может быть оставлена по договоренности в рамках задания.
+2. **Запуск тестов**
+
+```bash
+make test
+```
+
+3. **Запуск линтеров**
+
+```bash
+make lint
+```
+
+### Windows: если `make` не установлен
+
+Можно:
+
+* запускать `make` из Git Bash / WSL,
+* или выполнить команды напрямую:
+
+**build + push**
+
+```powershell
+docker build -t your_login/ml-hw-api:v0.1.0 .
+docker push your_login/ml-hw-api:v0.1.0
+```
+
+**tests**
+
+```powershell
+$env:PYTHONPATH="."
+pytest -q
+```
+
+**lint**
+
+```powershell
+ruff check .
+ruff format --check .
+mypy .
+```
+
+---
+
+## Переменные окружения
+
+* `API_KEY` — ключ для доступа к защищённым эндпоинтам
+* `MODELS_DIR` — директория для локального хранения joblib-файлов моделей
+* `MINIO_ENDPOINT` — например `http://minio:9000` (в compose)
+* `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`
+* `MINIO_BUCKET` — бакет для моделей (например `models`)
+* `MLFLOW_TRACKING_URI` — например `http://mlflow:5000` (в compose)
+
+Если Minio-настройки не заданы/неполные, функции `upload_model/delete_model` просто ничего не делают (S3 становится опциональным).
+
+---
+
+## Типичные проблемы
+
+### Docker на Windows: ошибка `dockerDesktopLinuxEngine ... pipe ... not found`
+
+Обычно означает, что Docker Desktop не запущен или не поднят Linux engine.
+Проверить:
+
+```powershell
+docker version
+docker info
+```
+
+В Docker Desktop включить Linux containers и (желательно) WSL2 engine.
+
+````

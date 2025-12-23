@@ -10,3 +10,6 @@ pandas
 boto3
 dvc[s3]
 mlflow
+pytest
+ruff
+mypy
