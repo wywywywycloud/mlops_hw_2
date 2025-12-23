@@ -1,4 +1,3 @@
-````markdown
 # ML model service (Iris)
 
 Сервис для обучения простых ML-моделей на датасете Iris с REST API (FastAPI) и дашбордом (Streamlit).
@@ -386,5 +385,3 @@ docker info
 ```
 
 В Docker Desktop включить Linux containers и (желательно) WSL2 engine.
-
-````
